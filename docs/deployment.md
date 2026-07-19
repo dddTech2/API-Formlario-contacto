@@ -255,7 +255,7 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/leads \
   -H "Content-Type: application/json" \
   -d '{
     "full_name":"Prueba Despliegue",
-    "email":"tu-correo-personal@gmail.com",
+    "email":"davisdaza70@gmail.com",
     "phone":"+57 300 000 0000",
     "service_interest":"ia-automatizacion",
     "project_brief":"Esta es una prueba de despliegue del API.",
