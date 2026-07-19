@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
-from sqlalchemy import DateTime, ForeignKey, String, Text, Boolean
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
