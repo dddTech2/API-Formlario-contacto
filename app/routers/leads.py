@@ -12,27 +12,8 @@ def create_lead(
     payload: LeadRequest,
     request: Request,
 ):
-    """
-    Create a new lead.
-
-    DEVIATION FROM TASK SPEC:
-        The original spec tried to inject the DB session via
-        `db: Session = Depends(lambda: None)` and have main.py wire it
-        through `app.dependency_overrides[Depends(lambda: None)] = get_db`.
-        That mechanism does not work in FastAPI: `dependency_overrides`
-        is keyed by the dependency *callable*, not by the `Depends(...)`
-        wrapper, so the literal `None` returned by the lambda reached the
-        route, producing `AttributeError: 'NoneType' object has no
-        attribute 'add'`.
-
-        The Task 3 spec explicitly anticipates this failure and prescribes
-        the alternative used here: open the session directly from
-        `request.app.state.session_factory()`. This keeps the router
-        decoupled from main.py internals (it only depends on attributes
-        already published on `app.state`).
-    """
+    # Deviation: session obtained via app.state.session_factory() — see Task 3 spec note.
     app = request.app
-    settings = app.state.settings
 
     if payload.website.strip():
         raise HTTPException(status_code=422, detail='Honeypot triggered')
