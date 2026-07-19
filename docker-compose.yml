@@ -1,0 +1,16 @@
+services:
+  contact-api:
+    build: .
+    container_name: nyoholding-contact-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - contact_leads_data:/app/data
+    environment:
+      DATABASE_URL: sqlite:///./data/contact_leads.db
+
+volumes:
+  contact_leads_data:
