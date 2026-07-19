@@ -3,14 +3,13 @@ from __future__ import annotations
 from collections import defaultdict, deque
 from time import monotonic
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import init_schema, make_engine, make_session_factory
-from app.models import Lead, LeadRequest, LeadResponse, SMTPFailure
+from app.routers.leads import router as leads_router
 
 
 def create_app(
@@ -42,13 +41,6 @@ def create_app(
         allow_headers=['*'],
     )
 
-    def get_db() -> Session:
-        db = session_factory()
-        try:
-            yield db
-        finally:
-            db.close()
-
     def get_request_ip(request: Request) -> str:
         forwarded = request.headers.get('x-forwarded-for')
         if forwarded:
@@ -65,50 +57,16 @@ def create_app(
         bucket.append(now)
         return False
 
+    app.state.get_request_ip = get_request_ip
+    app.state.rate_limit_exceeded = rate_limit_exceeded
+
+    # session_factory is already exposed on app.state; routers obtain a
+    # Session via request.app.state.session_factory().
+    app.include_router(leads_router)
+
     @app.get('/health')
     def health() -> dict[str, str]:
         return {'status': 'ok'}
-
-    @app.post('/api/v1/leads', response_model=LeadResponse, status_code=201)
-    def create_lead(
-        payload: LeadRequest,
-        request: Request,
-        db: Session = Depends(get_db),
-    ):
-        if payload.website.strip():
-            raise HTTPException(status_code=422, detail='Honeypot triggered')
-
-        ip = get_request_ip(request)
-        if rate_limit_exceeded(ip):
-            raise HTTPException(
-                status_code=429,
-                detail='Too many requests. Please try again later.',
-            )
-
-        lead = Lead(
-            full_name=payload.full_name,
-            email=str(payload.email),
-            phone=payload.phone,
-            service_interest=payload.service_interest,
-            project_brief=payload.project_brief,
-        )
-        db.add(lead)
-        db.commit()
-        db.refresh(lead)
-
-        try:
-            app.state.email_sender.send_notifications(lead)
-        except SMTPFailure:
-            lead.internal_notified = False
-            lead.prospect_confirmed = False
-            db.commit()
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail='Lead stored but notification delivery failed.',
-            )
-
-        db.refresh(lead)
-        return lead
 
     return app
 
