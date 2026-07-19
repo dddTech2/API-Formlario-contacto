@@ -11,6 +11,22 @@ services:
       - contact_leads_data:/app/data
     environment:
       DATABASE_URL: sqlite:///./data/contact_leads.db
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  redis:
+    image: redis:7-alpine
+    container_name: nyoholding-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
 
 volumes:
   contact_leads_data:
+  redis_data:

@@ -20,6 +20,33 @@ class Settings(BaseSettings):
 
     rate_limit_per_hour: int = 5
 
+    # --- WhatsApp / Evolution API ---
+    evolution_url: str = 'http://localhost:8080'
+    evolution_api_key: str = ''
+    evolution_instance: str = 'nyo-agent'
+    evolution_webhook_verify_token: str = ''
+
+    # --- LLM (Gemini) ---
+    gemini_api_key: str = ''
+    gemini_model: str = 'gemini-3.1-flash-lite'
+    llm_temperature: float = 0.4
+
+    # --- Redis ---
+    redis_url: str = 'redis://localhost:6379/0'
+
+    # --- Agent behavior ---
+    debounce_seconds: int = 8
+    max_history_turns: int = 10
+    session_ttl_hours: int = 24
+    stuck_threshold: int = 3
+
+    # --- Sandbox ---
+    whatsapp_sandbox_enabled: bool = True
+    allowed_phones: str = ''  # CSV of E.164 numbers
+
+    # --- Handoff ---
+    internal_phone: str = ''
+
 
 @lru_cache
 def get_settings() -> Settings:
