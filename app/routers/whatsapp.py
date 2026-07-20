@@ -94,9 +94,10 @@ async def _schedule_process(app, phone: str, debounce_seconds: int) -> None:
         # rolling average (simple)
         m['avg_response_latency_ms'] = int((m['avg_response_latency_ms'] + latency_ms) / 2)
         await app.state.whatsapp_client.send_text(phone, result.reply)
-    except Exception:
+    except Exception as exc:
+        # Redact to avoid logging user_text (PII) that may be in the traceback
+        log.error('agent processing failed for phone=%s error=%s', phone, type(exc).__name__)
         app.state.metrics['llm_errors_total'] += 1
-        log.exception('agent processing failed for %s', phone)
 
 
 @router.get('/health')

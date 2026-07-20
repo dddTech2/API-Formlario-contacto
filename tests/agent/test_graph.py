@@ -147,3 +147,29 @@ def test_qualified_lead_with_empty_email_skips_prospect_confirmation(store, noti
     confirm_messages = [m for m in notifier.email.messages if m['kind'] == 'confirmation']
     assert len(sales_messages) >= 1  # internal sales email sent
     assert len(confirm_messages) == 0  # NO prospect confirmation (empty email)
+
+
+def test_workflow_falls_back_after_max_iterations(store, notifier, session_factory):
+    """When the LLM keeps returning tool calls forever, the workflow eventually
+    returns the fallback message instead of looping forever."""
+    from app.services.llm_client import FakeLLM, LLMResponse, ToolCall
+    from app.agent.graph import AgentWorkflow
+    from app.services.session_cache import FakeSessionCache
+
+    llm = FakeLLM()
+    # Queue 5 tool-call responses; max_iterations is 3, so we hit the fallback
+    for _ in range(5):
+        llm.queue_response(LLMResponse(
+            text='',
+            tool_calls=[ToolCall(
+                name='faq_lookup',
+                args={'topic': 'servicios'},
+            )],
+        ))
+
+    wf = AgentWorkflow(
+        llm=llm, store=store, cache=FakeSessionCache(), notifier=notifier,
+        session_factory=session_factory, stuck_threshold=3, max_iterations=3,
+    )
+    result = wf.process(phone='573001234567', user_text='loop test')
+    assert 'asesor' in result.reply.lower() or 'pronto' in result.reply.lower()  # fallback mentions "asesor" or "pronto"
