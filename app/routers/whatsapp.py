@@ -55,18 +55,33 @@ async def inbox(
     await cache.append_message(phone, text)
     await cache.mark_debounced(phone, ttl=settings.debounce_seconds)
 
-    asyncio.create_task(_schedule_process(request.app, phone, settings.debounce_seconds))
+    # Cancel any previously pending task for this phone, schedule a fresh one.
+    # This guarantees a single active debounce task per phone regardless of
+    # how fast messages arrive, avoiding the prior recursive-rearm bug (C3).
+    pending = request.app.state.pending_tasks
+    prior = pending.get(phone)
+    if prior is not None and not prior.done():
+        prior.cancel()
+    pending[phone] = asyncio.create_task(_schedule_process(request.app, phone, settings.debounce_seconds))
     return {'status': 'queued'}
 
 
 async def _schedule_process(app, phone: str, debounce_seconds: int) -> None:
-    await asyncio.sleep(debounce_seconds + 1)
-    cache = app.state.session_cache
-    if await cache.is_debounced(phone):
-        asyncio.create_task(_schedule_process(app, phone, debounce_seconds))
+    """Wait out the debounce window, then process the buffered messages.
+
+    The caller is responsible for canceling this task if a newer message
+    arrives for the same phone before the window expires. We therefore do
+    NOT need to re-check ``is_debounced`` here -- the per-phone registry on
+    ``app.state.pending_tasks`` ensures only one task survives per phone."""
+    try:
+        await asyncio.sleep(max(debounce_seconds, 0) + 1)
+    except asyncio.CancelledError:
         return
+    cache = app.state.session_cache
     await cache.clear_debounce(phone)
     buffer = await cache.flush_buffer(phone)
+    # Clear our own slot in the registry
+    app.state.pending_tasks.pop(phone, None)
     if not buffer:
         return
     user_text = '\n'.join(buffer)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict, deque
 from time import monotonic
 
@@ -122,6 +123,10 @@ def create_app(
         'llm_errors_total': 0,
         'avg_response_latency_ms': 0,
     }
+    # Per-phone registry of pending debounce tasks. Each new message for a
+    # phone cancels any prior pending task before scheduling a fresh one,
+    # guaranteeing a single active task per phone.
+    app.state.pending_tasks: dict[str, asyncio.Task] = {}
     app.state.agent_workflow = AgentWorkflow(
         llm=app.state.llm,
         store=app.state.conversation_store,
