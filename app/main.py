@@ -114,14 +114,6 @@ def create_app(
         sales_inbox=settings.sales_inbox,
         internal_phone=settings.internal_phone,
     )
-    app.state.agent_workflow = AgentWorkflow(
-        llm=app.state.llm,
-        store=app.state.conversation_store,
-        cache=app.state.session_cache,
-        notifier=app.state.notifier,
-        session_factory=session_factory,
-        stuck_threshold=settings.stuck_threshold,
-    )
     app.state.metrics = {
         'messages_received_total': 0,
         'conversations_active': 0,
@@ -130,6 +122,15 @@ def create_app(
         'llm_errors_total': 0,
         'avg_response_latency_ms': 0,
     }
+    app.state.agent_workflow = AgentWorkflow(
+        llm=app.state.llm,
+        store=app.state.conversation_store,
+        cache=app.state.session_cache,
+        notifier=app.state.notifier,
+        session_factory=session_factory,
+        stuck_threshold=settings.stuck_threshold,
+        metrics=app.state.metrics,
+    )
 
     from app.routers.whatsapp import router as whatsapp_router
     app.include_router(whatsapp_router)

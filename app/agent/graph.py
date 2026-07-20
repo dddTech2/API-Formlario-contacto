@@ -43,6 +43,7 @@ class AgentWorkflow:
         session_factory: sessionmaker,
         stuck_threshold: int = 3,
         max_iterations: int = 3,
+        metrics: dict | None = None,
     ) -> None:
         self.llm = llm
         self.store = store
@@ -51,6 +52,7 @@ class AgentWorkflow:
         self.session_factory = session_factory
         self.stuck_threshold = stuck_threshold
         self.max_iterations = max_iterations
+        self.metrics = metrics
         self.schemas = build_tool_schemas()
 
     def process(self, phone: str, user_text: str) -> WorkflowResult:
@@ -91,11 +93,15 @@ class AgentWorkflow:
             qr = handle_qualify_lead(**args)
             lead = self._persist_qualified_lead(phone, qr)
             self._run_async(self.notifier.notify_qualified(lead))
+            if self.metrics is not None:
+                self.metrics['qualified_leads_total'] += 1
             return 'Lead cualificado. Notificando a comercial.', 'qualified'
         if name == 'escalate_human':
             reason = args.get('reason', 'unknown')
             lead = self._persist_handoff_lead(phone, reason)
             self._run_async(self.notifier.notify_handoff(lead, reason=reason))
+            if self.metrics is not None:
+                self.metrics['handoffs_total'] += 1
             return 'Notificando a un asesor.', 'escalated'
         if name == 'faq_lookup':
             text = handle_faq_lookup(**args)

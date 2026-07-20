@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 
@@ -51,7 +52,7 @@ class FakeSessionCache:
 
     def __init__(self) -> None:
         self._buffer: dict[str, list[str]] = {}
-        self._debounced: dict[str, bool] = {}
+        self._debounced: dict[str, float] = {}  # phone -> expiry epoch (0 = no expiry)
         self._state: dict[str, dict] = {}
 
     async def append_message(self, phone: str, content: str) -> None:
@@ -61,10 +62,23 @@ class FakeSessionCache:
         return self._buffer.pop(phone, [])
 
     async def mark_debounced(self, phone: str, ttl: int | None = None) -> None:
-        self._debounced[phone] = True
+        # Mimic Redis SETEX semantics: an explicit ttl of 0/negative expires
+        # immediately (key never visible to subsequent reads). None means
+        # "use default" which for the fake is a non-expiring flag.
+        if ttl is None:
+            self._debounced[phone] = 0.0  # no expiry
+        elif ttl <= 0:
+            self._debounced.pop(phone, None)
+        else:
+            self._debounced[phone] = time.monotonic() + ttl
 
     async def is_debounced(self, phone: str) -> bool:
-        return self._debounced.get(phone, False)
+        exp = self._debounced.get(phone)
+        if exp is None:
+            return False
+        if exp == 0.0:
+            return True
+        return time.monotonic() < exp
 
     async def clear_debounce(self, phone: str) -> None:
         self._debounced.pop(phone, None)

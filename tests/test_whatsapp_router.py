@@ -59,3 +59,4 @@ def test_health_endpoint_reports_dependencies(client):
     assert 'evolution_api' in body
     assert 'redis' in body
     assert 'gemini' in body
+    assert body['status'] in ('ok', 'degraded')
