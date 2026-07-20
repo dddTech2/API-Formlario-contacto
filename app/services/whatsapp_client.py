@@ -34,18 +34,26 @@ class EvolutionClient:
             log.info('send_text OK phone=%s bytes=%d', phone, len(text))
         return resp.status_code in (200, 201)
 
-    async def mark_as_read(self, phone: str) -> bool:
+    async def mark_as_read(self, phone: str, message_ids: list[str] | None = None) -> bool:
         """Mark the chat with `phone` as read (blue ticks).
 
-        Evolution API v2 endpoint: POST /message/markread/{instance}
-        Body: { "id": ["<message_id>", ...], "number": "<phone>" }
+        Evolution API endpoint: POST /chat/markMessageAsRead/{instance}
+        Body: { "readMessages": [ { "remoteJid": "<phone>@s.whatsapp.net",
+                                    "fromMe": false, "id": "<message_id>" } ] }
+        Requires at least one message id; if none is provided we skip the call.
         """
-        url = f'{self.base_url}/message/markread/{self.instance}'
+        if not message_ids:
+            log.info('mark_as_read SKIP phone=%s no message_ids', phone)
+            return False
+        url = f'{self.base_url}/chat/markMessageAsRead/{self.instance}'
         headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
-        # We don't currently thread message IDs through; pass an empty list
-        # and rely on the number field. If Evolution requires IDs, this will
-        # 4xx and the warning log will surface it.
-        payload = {'id': [], 'number': phone}
+        remote_jid = f'{phone}@s.whatsapp.net'
+        payload = {
+            'readMessages': [
+                {'remoteJid': remote_jid, 'fromMe': False, 'id': mid}
+                for mid in message_ids
+            ]
+        }
         async with httpx.AsyncClient(timeout=10) as http:
             try:
                 resp = await http.post(url, json=payload, headers=headers)
@@ -58,20 +66,19 @@ class EvolutionClient:
                 phone, resp.status_code, resp.text[:300],
             )
         else:
-            log.info('mark_as_read OK phone=%s', phone)
+            log.info('mark_as_read OK phone=%s ids=%d', phone, len(message_ids))
         return resp.status_code in (200, 201)
 
     async def send_typing(self, phone: str, delay_ms: int) -> bool:
         """Emit a 'composing' presence indicator.
 
-        Evolution API v2 endpoint: POST /message/presence/{instance}
-        Body: { "isAudio": false, "number": "<phone>", "state": "composing" }
-        Evolution doesn't take a delay param — we just emit composing once
-        and then sleep `delay_ms` ourselves before sending the text.
+        Evolution API endpoint: POST /chat/sendPresence/{instance}
+        Body: { "number": "<phone>", "presence": "composing", "delay": <ms> }
+        Evolution itself shows the typing indicator for `delay` ms.
         """
-        url = f'{self.base_url}/message/presence/{self.instance}'
+        url = f'{self.base_url}/chat/sendPresence/{self.instance}'
         headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
-        payload = {'isAudio': False, 'number': phone, 'state': 'composing'}
+        payload = {'number': phone, 'presence': 'composing', 'delay': delay_ms}
         async with httpx.AsyncClient(timeout=10) as http:
             try:
                 resp = await http.post(url, json=payload, headers=headers)
@@ -94,15 +101,15 @@ class FakeEvolutionClient(EvolutionClient):
     def __init__(self) -> None:
         super().__init__(base_url='http://fake', api_key='', instance='test')
         self.sent: list[tuple[str, str]] = []
-        self.read_marks: list[str] = []
+        self.read_marks: list[tuple[str, list[str]]] = []
         self.typing: list[tuple[str, int]] = []
 
     async def send_text(self, phone: str, text: str) -> bool:
         self.sent.append((phone, text))
         return True
 
-    async def mark_as_read(self, phone: str) -> bool:
-        self.read_marks.append(phone)
+    async def mark_as_read(self, phone: str, message_ids: list[str] | None = None) -> bool:
+        self.read_marks.append((phone, message_ids or []))
         return True
 
     async def send_typing(self, phone: str, delay_ms: int) -> bool:

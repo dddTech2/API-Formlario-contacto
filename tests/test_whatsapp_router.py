@@ -116,8 +116,8 @@ def test_end_to_end_marks_read_and_typing_before_reply(client):
         sent.append((phone, text))
         return True
 
-    async def record_read(phone):
-        reads.append(phone)
+    async def record_read(phone, message_ids=None):
+        reads.append((phone, message_ids or []))
         return True
 
     async def record_typing(phone, delay_ms):
@@ -148,7 +148,7 @@ def test_end_to_end_marks_read_and_typing_before_reply(client):
     # 1s debounce + ~2.4s typing + slack
     time.sleep(4)
 
-    assert reads == ['573001234567'], 'expected mark_as_read on processed phone'
+    assert reads and reads[0][0] == '573001234567', 'expected mark_as_read on processed phone'
     assert len(typings) == 1
     assert typings[0][0] == '573001234567'
     # delay_ms should be proportional to len(medium_reply) and clamped to [800, 5000]

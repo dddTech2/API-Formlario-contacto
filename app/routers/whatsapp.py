@@ -82,6 +82,15 @@ async def inbox(
     await cache.append_message(phone, text)
     await cache.mark_debounced(phone, ttl=settings.debounce_seconds)
 
+    # Track latest message id from Evolution so we can mark it as read.
+    message_id = key.get('id') or ''
+    if message_id:
+        last_ids = getattr(request.app.state, 'last_message_ids', None)
+        if last_ids is None:
+            last_ids = {}
+            request.app.state.last_message_ids = last_ids
+        last_ids[phone] = message_id
+
     # Cancel any previously pending task for this phone, schedule a fresh one.
     pending = request.app.state.pending_tasks
     prior = pending.get(phone)
@@ -110,8 +119,11 @@ async def _schedule_process(app, phone: str, debounce_seconds: int) -> None:
     user_text = '\n'.join(buffer)
     _dbg(settings, 'PROCESS phone=%s buffer_count=%d chars=%d', phone, len(buffer), len(user_text))
     whatsapp_client = app.state.whatsapp_client
+    # Pass the latest message id(s) so Evolution can mark them as read.
+    last_ids = getattr(app.state, 'last_message_ids', {}) or {}
+    msg_ids = [last_ids[phone]] if last_ids.get(phone) else []
     try:
-        await whatsapp_client.mark_as_read(phone)
+        await whatsapp_client.mark_as_read(phone, msg_ids)
     except Exception as exc:
         log.warning('mark_as_read crashed phone=%s err=%s: %s', phone, type(exc).__name__, exc)
     try:
