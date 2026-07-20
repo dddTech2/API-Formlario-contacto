@@ -12,6 +12,13 @@ class EmailSender:
     def send_notifications(self, lead: Lead) -> None:  # pragma: no cover
         raise NotImplementedError
 
+    def send_internal_only(self, lead: Lead) -> None:  # pragma: no cover
+        """Send only the internal/sales notification (no prospect confirmation).
+
+        Used when the prospect's email is unknown (e.g. WhatsApp leads).
+        """
+        raise NotImplementedError
+
 
 class InMemoryEmailSender(EmailSender):
     def __init__(self) -> None:
@@ -54,6 +61,18 @@ class InMemoryEmailSender(EmailSender):
         lead.internal_notified = True
         lead.prospect_confirmed = True
 
+    def send_internal_only(self, lead: Lead) -> None:
+        if self.fail:
+            raise SMTPFailure('configured to fail')
+        self.messages.append({
+            'kind': 'internal',
+            'to': getattr(self, '_sales_inbox', 'comercial@nyoholding.com'),
+            'subject': f'[Lead] {lead.full_name} — {lead.service_interest}',
+            'body': lead.project_brief,
+            'lead': lead,
+        })
+        lead.internal_notified = True
+
 
 class SMTPEmailSender(EmailSender):
     def __init__(self, settings: Settings) -> None:
@@ -91,6 +110,34 @@ class SMTPEmailSender(EmailSender):
 
         lead.internal_notified = True
         lead.prospect_confirmed = True
+
+    def send_internal_only(self, lead: Lead) -> None:
+        import smtplib
+        from email.mime.multipart import MIMEMultipart
+        from email.mime.text import MIMEText
+
+        message = self._internal_message(lead)
+        try:
+            msg = MIMEMultipart('alternative')
+            msg['Subject'] = message['subject']
+            msg['From'] = self.settings.smtp_from
+            msg['To'] = message['to']
+            msg.attach(MIMEText(message['body'], 'plain', 'utf-8'))
+
+            with smtplib.SMTP(
+                self.settings.smtp_host,
+                self.settings.smtp_port,
+                timeout=15,
+            ) as server:
+                if self.settings.smtp_use_tls:
+                    server.starttls()
+                if self.settings.smtp_user:
+                    server.login(self.settings.smtp_user, self.settings.smtp_password)
+                server.sendmail(self.settings.smtp_from, [message['to']], msg.as_string())
+        except Exception as exc:  # pragma: no cover - network
+            raise SMTPFailure(str(exc))
+
+        lead.internal_notified = True
 
     def _internal_message(self, lead: Lead) -> dict:
         return {

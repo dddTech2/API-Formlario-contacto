@@ -95,3 +95,55 @@ def test_workflow_faq_only(store, notifier, session_factory):
     assert result.reply.startswith('N&O ofrece')
     assert result.qualified is False
     assert len(notifier.whatsapp.sent) == 0
+
+
+def test_workflow_continues_if_notifier_raises(store, notifier, session_factory, monkeypatch):
+    """If notifier raises, the workflow still returns a reply to the user."""
+    async def boom(lead):
+        raise RuntimeError('notifier exploded')
+    monkeypatch.setattr(notifier, 'notify_qualified', boom)
+
+    llm = FakeLLM()
+    llm.queue_response(LLMResponse(
+        text='',
+        tool_calls=[ToolCall(
+            name='qualify_lead',
+            args={'full_name': 'Ana', 'service_interest': 'ia-automatizacion', 'company_size': '50'},
+        )],
+    ))
+    llm.queue_response(LLMResponse(text='¡Gracias Ana!'))
+
+    wf = AgentWorkflow(
+        llm=llm, store=store, cache=FakeSessionCache(), notifier=notifier,
+        session_factory=session_factory, stuck_threshold=3,
+    )
+    # Must not raise even though notifier throws
+    result = wf.process(phone='573001234567', user_text='Hola soy Ana')
+    assert isinstance(result, WorkflowResult)
+    assert result.reply == '¡Gracias Ana!'
+    assert result.qualified is True
+
+
+def test_qualified_lead_with_empty_email_skips_prospect_confirmation(store, notifier, session_factory):
+    """Qualified leads from WhatsApp have no email; the notifier must not try to send a prospect confirmation."""
+    llm = FakeLLM()
+    llm.queue_response(LLMResponse(
+        text='',
+        tool_calls=[ToolCall(
+            name='qualify_lead',
+            args={'full_name': 'Ana', 'service_interest': 'ia-automatizacion', 'company_size': '50'},
+        )],
+    ))
+    llm.queue_response(LLMResponse(text='¡Listo!'))
+
+    wf = AgentWorkflow(
+        llm=llm, store=store, cache=FakeSessionCache(), notifier=notifier,
+        session_factory=session_factory, stuck_threshold=3,
+    )
+    wf.process(phone='573001234567', user_text='Hola soy Ana')
+
+    # The InMemoryEmailSender should only have the internal (sales) message, not prospect confirmation
+    sales_messages = [m for m in notifier.email.messages if m['kind'] == 'internal']
+    confirm_messages = [m for m in notifier.email.messages if m['kind'] == 'confirmation']
+    assert len(sales_messages) >= 1  # internal sales email sent
+    assert len(confirm_messages) == 0  # NO prospect confirmation (empty email)

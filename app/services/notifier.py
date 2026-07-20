@@ -29,7 +29,11 @@ class Notifier:
         )
         await self.whatsapp.send_text(self.internal_phone, wa)
         try:
-            self.email.send_notifications(lead)
+            if lead.email:
+                self.email.send_notifications(lead)
+            else:
+                # Prospect email unknown (e.g. WhatsApp lead) — only notify internal sales inbox
+                self.email.send_internal_only(lead)
         except SMTPFailure:
             # WhatsApp already notified; degrade silently on SMTP failure
             pass

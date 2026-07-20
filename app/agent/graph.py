@@ -92,14 +92,22 @@ class AgentWorkflow:
         if name == 'qualify_lead':
             qr = handle_qualify_lead(**args)
             lead = self._persist_qualified_lead(phone, qr)
-            self._run_async(self.notifier.notify_qualified(lead))
+            try:
+                self._run_async(self.notifier.notify_qualified(lead))
+            except Exception:
+                # notification failure must not block the user reply
+                pass
             if self.metrics is not None:
                 self.metrics['qualified_leads_total'] += 1
             return 'Lead cualificado. Notificando a comercial.', 'qualified'
         if name == 'escalate_human':
             reason = args.get('reason', 'unknown')
             lead = self._persist_handoff_lead(phone, reason)
-            self._run_async(self.notifier.notify_handoff(lead, reason=reason))
+            try:
+                self._run_async(self.notifier.notify_handoff(lead, reason=reason))
+            except Exception:
+                # notification failure must not block the user reply
+                pass
             if self.metrics is not None:
                 self.metrics['handoffs_total'] += 1
             return 'Notificando a un asesor.', 'escalated'
