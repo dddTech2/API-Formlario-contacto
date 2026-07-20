@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import defaultdict, deque
 from time import monotonic
 
@@ -23,6 +24,14 @@ def create_app(
     engine = engine or make_engine()
     init_schema(engine)
     session_factory = make_session_factory(engine)
+
+    # Configure whatsapp namespace loggers to INFO so _dbg() / OK logs show.
+    # Without this, Python defaults to WARNING and silently drops every
+    # log.info(...) call -- which is why [DEBUG] lines and send_text OK never
+    # appeared in production even with WHATSAPP_DEBUG=true.
+    logging.basicConfig(level=logging.INFO)
+    for name in ('whatsapp', 'whatsapp.evolution', 'whatsapp.llm'):
+        logging.getLogger(name).setLevel(logging.INFO)
 
     if email_sender is None:
         from app.email_service import SMTPEmailSender
