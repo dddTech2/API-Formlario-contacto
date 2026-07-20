@@ -114,6 +114,7 @@ def create_app(
         email_sender=email_sender,
         sales_inbox=settings.sales_inbox,
         internal_phone=settings.internal_phone,
+        customer_handoff_message=settings.handoff_message,
     )
     app.state.metrics = {
         'messages_received_total': 0,

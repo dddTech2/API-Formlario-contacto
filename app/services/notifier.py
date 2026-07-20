@@ -14,11 +14,13 @@ class Notifier:
         email_sender: EmailSender,
         sales_inbox: str,
         internal_phone: str,
+        customer_handoff_message: str = '',
     ) -> None:
         self.whatsapp = whatsapp_client
         self.email = email_sender
         self.sales_inbox = sales_inbox
         self.internal_phone = internal_phone
+        self.customer_handoff_message = customer_handoff_message
 
     async def notify_qualified(self, lead: Lead) -> None:
         wa = (
@@ -28,6 +30,9 @@ class Notifier:
             f"Resumen: {lead.project_brief[:200]}"
         )
         await self.whatsapp.send_text(self.internal_phone, wa)
+        # Also notify the customer so they know a human will reach out.
+        if self.customer_handoff_message and lead.whatsapp_phone:
+            await self.whatsapp.send_text(lead.whatsapp_phone, self.customer_handoff_message)
         try:
             if lead.email:
                 self.email.send_notifications(lead)
@@ -46,3 +51,6 @@ class Notifier:
             f"Servicio: {lead.service_interest or 'sin especificar'}"
         )
         await self.whatsapp.send_text(self.internal_phone, wa)
+        # Also notify the customer so they know a human will take over.
+        if self.customer_handoff_message and lead.whatsapp_phone:
+            await self.whatsapp.send_text(lead.whatsapp_phone, self.customer_handoff_message)

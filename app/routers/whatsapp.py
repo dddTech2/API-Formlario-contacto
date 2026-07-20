@@ -85,6 +85,13 @@ async def _schedule_process(app, phone: str, debounce_seconds: int) -> None:
     if not buffer:
         return
     user_text = '\n'.join(buffer)
+    whatsapp_client = app.state.whatsapp_client
+    # Mark the chat as read (blue ticks) right after debounce, so the user
+    # sees immediate acknowledgment.
+    try:
+        await whatsapp_client.mark_as_read(phone)
+    except Exception:
+        log.warning('mark_as_read failed for phone=%s', phone)
     try:
         wf = app.state.agent_workflow
         start = time.monotonic()
@@ -93,7 +100,16 @@ async def _schedule_process(app, phone: str, debounce_seconds: int) -> None:
         m = app.state.metrics
         # rolling average (simple)
         m['avg_response_latency_ms'] = int((m['avg_response_latency_ms'] + latency_ms) / 2)
-        await app.state.whatsapp_client.send_text(phone, result.reply)
+        # Typing indicator proportional to reply length, clamped to [0.8s, 5s].
+        # We pause for the same duration so the typing effect is visible before
+        # the message actually lands.
+        delay_ms = min(max(len(result.reply) * 30, 800), 5000)
+        try:
+            await whatsapp_client.send_typing(phone, delay_ms)
+            await asyncio.sleep(delay_ms / 1000)
+        except Exception:
+            log.warning('send_typing failed for phone=%s', phone)
+        await whatsapp_client.send_text(phone, result.reply)
     except Exception as exc:
         # Redact to avoid logging user_text (PII) that may be in the traceback
         log.error('agent processing failed for phone=%s error=%s', phone, type(exc).__name__)

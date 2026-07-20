@@ -46,6 +46,10 @@ class Settings(BaseSettings):
 
     # --- Handoff ---
     internal_phone: str = ''
+    handoff_message: str = (
+        'Listo, ya pasé tu caso con un ingeniero de nuestro equipo. '
+        'Te contactará en menos de 24 horas hábiles. ¡Gracias por escribirnos!'
+    )
 
 
 @lru_cache

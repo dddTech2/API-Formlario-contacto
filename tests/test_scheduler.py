@@ -67,8 +67,8 @@ def test_buffer_concatenated_in_single_flush(client):
     client.post('/api/v1/whatsapp/inbox', json=payload('tengo'), headers=headers)
     client.post('/api/v1/whatsapp/inbox', json=payload('pregunta'), headers=headers)
 
-    # wait for debounce_seconds(0)+1 sleep
-    time.sleep(1.5)
+    # wait for debounce_seconds(0)+1 sleep + typing delay (min 0.8s)
+    time.sleep(2.5)
 
     # Only one reply should have been sent
     assert len(sent_texts) == 1

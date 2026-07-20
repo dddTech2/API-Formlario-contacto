@@ -22,6 +22,30 @@ class EvolutionClient:
                 return False
         return resp.status_code in (200, 201)
 
+    async def mark_as_read(self, phone: str) -> bool:
+        """Mark the chat with `phone` as read (blue ticks)."""
+        url = f'{self.base_url}/chat/markChatAsRead/{self.instance}'
+        headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
+        payload = {'readMessages': 'true', 'number': phone}
+        async with httpx.AsyncClient(timeout=10) as http:
+            try:
+                resp = await http.post(url, json=payload, headers=headers)
+            except httpx.HTTPError:
+                return False
+        return resp.status_code in (200, 201)
+
+    async def send_typing(self, phone: str, delay_ms: int) -> bool:
+        """Emit a 'composing' presence indicator for `delay_ms` milliseconds."""
+        url = f'{self.base_url}/chat/sendPresence/{self.instance}'
+        headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
+        payload = {'number': phone, 'presence': 'composing', 'delay': delay_ms}
+        async with httpx.AsyncClient(timeout=max(delay_ms / 1000 + 5, 15)) as http:
+            try:
+                resp = await http.post(url, json=payload, headers=headers)
+            except httpx.HTTPError:
+                return False
+        return resp.status_code in (200, 201)
+
 
 class FakeEvolutionClient(EvolutionClient):
     """Records every send_text call for assertions in tests."""
@@ -29,7 +53,17 @@ class FakeEvolutionClient(EvolutionClient):
     def __init__(self) -> None:
         super().__init__(base_url='http://fake', api_key='', instance='test')
         self.sent: list[tuple[str, str]] = []
+        self.read_marks: list[str] = []
+        self.typing: list[tuple[str, int]] = []
 
     async def send_text(self, phone: str, text: str) -> bool:
         self.sent.append((phone, text))
+        return True
+
+    async def mark_as_read(self, phone: str) -> bool:
+        self.read_marks.append(phone)
+        return True
+
+    async def send_typing(self, phone: str, delay_ms: int) -> bool:
+        self.typing.append((phone, delay_ms))
         return True
