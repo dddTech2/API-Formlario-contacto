@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+log = logging.getLogger('whatsapp.llm')
 
 
 @dataclass
@@ -49,14 +52,23 @@ class GeminiClient:
         last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
+                log.info('gemini invoke attempt=%d history_msgs=%d tools=%d',
+                         attempt + 1, len(history), len(tools or []))
                 bound = self.model.bind_tools(tools) if tools else self.model
+                start = time.monotonic()
                 msg = bound.invoke(history)
+                log.info('gemini OK latency_ms=%d tool_calls=%d text_chars=%d',
+                         int((time.monotonic() - start) * 1000),
+                         len(getattr(msg, 'tool_calls', []) or []),
+                         len(msg.content or ''))
                 tool_calls = [
                     ToolCall(name=tc['name'], args=tc.get('args', {}))
                     for tc in getattr(msg, 'tool_calls', [])
                 ]
                 return LLMResponse(text=msg.content or '', tool_calls=tool_calls)
             except Exception as exc:
+                log.error('gemini error attempt=%d err=%s: %s',
+                          attempt + 1, type(exc).__name__, exc)
                 last_exc = exc
                 if attempt < self.max_retries:
                     time.sleep(0.5 * (attempt + 1))

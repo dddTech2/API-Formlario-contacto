@@ -35,10 +35,18 @@ class EvolutionClient:
         return resp.status_code in (200, 201)
 
     async def mark_as_read(self, phone: str) -> bool:
-        """Mark the chat with `phone` as read (blue ticks)."""
-        url = f'{self.base_url}/chat/markChatAsRead/{self.instance}'
+        """Mark the chat with `phone` as read (blue ticks).
+
+        Evolution API v2 endpoint: POST /message/markread
+        Body: { "id": ["<message_id>", ...], "number": "<phone>" }
+        The apikey header identifies the instance.
+        """
+        url = f'{self.base_url}/message/markread'
         headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
-        payload = {'readMessages': 'true', 'number': phone}
+        # We don't currently thread message IDs through; pass an empty list
+        # and rely on the number field. If Evolution requires IDs, this will
+        # 4xx and the warning log will surface it.
+        payload = {'id': [], 'number': phone}
         async with httpx.AsyncClient(timeout=10) as http:
             try:
                 resp = await http.post(url, json=payload, headers=headers)
@@ -55,11 +63,17 @@ class EvolutionClient:
         return resp.status_code in (200, 201)
 
     async def send_typing(self, phone: str, delay_ms: int) -> bool:
-        """Emit a 'composing' presence indicator for `delay_ms` milliseconds."""
-        url = f'{self.base_url}/chat/sendPresence/{self.instance}'
+        """Emit a 'composing' presence indicator.
+
+        Evolution API v2 endpoint: POST /message/presence
+        Body: { "isAudio": false, "number": "<phone>", "state": "composing" }
+        Evolution doesn't take a delay param — we just emit composing once
+        and then sleep `delay_ms` ourselves before sending the text.
+        """
+        url = f'{self.base_url}/message/presence'
         headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
-        payload = {'number': phone, 'presence': 'composing', 'delay': delay_ms}
-        async with httpx.AsyncClient(timeout=max(delay_ms / 1000 + 5, 15)) as http:
+        payload = {'isAudio': False, 'number': phone, 'state': 'composing'}
+        async with httpx.AsyncClient(timeout=10) as http:
             try:
                 resp = await http.post(url, json=payload, headers=headers)
             except httpx.HTTPError as exc:

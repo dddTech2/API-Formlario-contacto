@@ -116,6 +116,7 @@ async def _schedule_process(app, phone: str, debounce_seconds: int) -> None:
         log.warning('mark_as_read crashed phone=%s err=%s: %s', phone, type(exc).__name__, exc)
     try:
         wf = app.state.agent_workflow
+        _dbg(settings, 'WORKFLOW call phone=%s llm=%s', phone, type(wf.llm).__name__)
         start = time.monotonic()
         result = await asyncio.to_thread(wf.process, phone, user_text)
         latency_ms = int((time.monotonic() - start) * 1000)
