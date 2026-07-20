@@ -90,3 +90,39 @@ pytest -v
 
 Covers: health endpoint, lead validation, honeypot rejection, persistence,
 dual notification delivery, SMTP failure → 503, rate limiting, CORS preflight.
+
+## WhatsApp Agent
+
+The API also hosts a WhatsApp conversational agent (`/api/v1/whatsapp/*`)
+backed by Evolution API, Gemini and Redis.
+
+### Endpoints
+
+- `POST /api/v1/whatsapp/inbox` — Evolution webhook receiver.
+- `GET /api/v1/whatsapp/health` — dependency status (Evolution / Redis / Gemini).
+- `GET /api/v1/whatsapp/metrics` — in-memory counters.
+
+### Configure Evolution API webhook
+
+In your Evolution instance, set the webhook URL to:
+
+    https://api.nyoholding.com/api/v1/whatsapp/inbox
+
+And set the shared token to match `EVOLUTION_WEBHOOK_VERIFY_TOKEN`.
+
+### Sandbox mode
+
+While `WHATSAPP_SANDBOX_ENABLED=true`, only phones listed in `ALLOWED_PHONES`
+(CSV of E.164 numbers) receive responses. Everyone else is silently ignored.
+
+Set `WHATSAPP_SANDBOX_ENABLED=false` to open to the public.
+
+### Production migration
+
+Apply `docs/migrations/2026-07-19-whatsapp-agent.py` against your existing
+`contact_leads.db` before deploying for the first time:
+
+    python docs/migrations/2026-07-19-whatsapp-agent.py /path/to/contact_leads.db
+
+The `conversations` and `messages` tables are created automatically by the
+app on boot.
