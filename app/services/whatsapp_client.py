@@ -37,11 +37,10 @@ class EvolutionClient:
     async def mark_as_read(self, phone: str) -> bool:
         """Mark the chat with `phone` as read (blue ticks).
 
-        Evolution API v2 endpoint: POST /message/markread
+        Evolution API v2 endpoint: POST /message/markread/{instance}
         Body: { "id": ["<message_id>", ...], "number": "<phone>" }
-        The apikey header identifies the instance.
         """
-        url = f'{self.base_url}/message/markread'
+        url = f'{self.base_url}/message/markread/{self.instance}'
         headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
         # We don't currently thread message IDs through; pass an empty list
         # and rely on the number field. If Evolution requires IDs, this will
@@ -65,12 +64,12 @@ class EvolutionClient:
     async def send_typing(self, phone: str, delay_ms: int) -> bool:
         """Emit a 'composing' presence indicator.
 
-        Evolution API v2 endpoint: POST /message/presence
+        Evolution API v2 endpoint: POST /message/presence/{instance}
         Body: { "isAudio": false, "number": "<phone>", "state": "composing" }
         Evolution doesn't take a delay param — we just emit composing once
         and then sleep `delay_ms` ourselves before sending the text.
         """
-        url = f'{self.base_url}/message/presence'
+        url = f'{self.base_url}/message/presence/{self.instance}'
         headers = {'apikey': self.api_key, 'Content-Type': 'application/json'}
         payload = {'isAudio': False, 'number': phone, 'state': 'composing'}
         async with httpx.AsyncClient(timeout=10) as http:

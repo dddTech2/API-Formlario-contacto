@@ -48,7 +48,7 @@ def test_mark_as_read_calls_chat_endpoint(monkeypatch):
     result = asyncio.new_event_loop().run_until_complete(client.mark_as_read('573001234567'))
 
     assert result is True
-    assert calls[0]['url'].endswith('/message/markread')
+    assert calls[0]['url'].endswith('/message/markread/nyo-agent')
     assert calls[0]['json']['number'] == '573001234567'
     assert calls[0]['headers']['apikey'] == 'k'
 
@@ -66,7 +66,7 @@ def test_send_typing_calls_presence_endpoint(monkeypatch):
     result = asyncio.new_event_loop().run_until_complete(client.send_typing('573001234567', 2000))
 
     assert result is True
-    assert calls[0]['url'].endswith('/message/presence')
+    assert calls[0]['url'].endswith('/message/presence/nyo-agent')
     assert calls[0]['json']['state'] == 'composing'
     assert calls[0]['json']['isAudio'] is False
     assert calls[0]['json']['number'] == '573001234567'
