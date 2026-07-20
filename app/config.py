@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     whatsapp_sandbox_enabled: bool = True
     allowed_phones: str = ''  # CSV of E.164 numbers
 
+    # --- Debug ---
+    whatsapp_debug: bool = False  # verbose logging in /inbox + processing
+
     # --- Handoff ---
     internal_phone: str = ''
     handoff_message: str = (

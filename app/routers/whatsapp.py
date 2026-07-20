@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any
@@ -18,6 +19,11 @@ class WebhookPayload(BaseModel):
     data: dict[str, Any]
 
 
+def _dbg(settings, msg: str, *args) -> None:
+    if getattr(settings, 'whatsapp_debug', False):
+        log.info('[DEBUG] ' + msg, *args)
+
+
 @router.post('/inbox')
 async def inbox(
     payload: WebhookPayload,
@@ -26,15 +32,23 @@ async def inbox(
 ):
     settings = request.app.state.settings
 
+    _dbg(settings, 'incoming payload event=%s instance=%s data=%s',
+         payload.event, payload.instance,
+         json.dumps(payload.data, ensure_ascii=False, default=str)[:2000])
+
     if x_evolution_token != settings.evolution_webhook_verify_token:
+        _dbg(settings, 'REJECT token mismatch got=%r expected=%r',
+             x_evolution_token, settings.evolution_webhook_verify_token)
         raise HTTPException(status_code=401, detail='invalid token')
 
     if payload.event != 'messages.upsert':
+        _dbg(settings, 'IGNORE event!=messages.upsert got=%s', payload.event)
         return {'status': 'ignored'}
 
     data = payload.data
     key = data.get('key') or {}
     if key.get('fromMe') is True:
+        _dbg(settings, 'IGNORE fromMe=True phone=%s', key.get('remoteJid'))
         return {'status': 'ignored'}
 
     raw_jid = key.get('remoteJid') or ''
@@ -43,12 +57,25 @@ async def inbox(
     if settings.whatsapp_sandbox_enabled:
         allowed = {p.strip() for p in settings.allowed_phones.split(',') if p.strip()}
         if phone not in allowed:
+            _dbg(settings, 'IGNORE sandbox phone=%s not in allowed=%s', phone, sorted(allowed))
             return {'status': 'ignored'}
 
+    # Some WhatsApp messages come as extendedTextMessage, imageMessage, etc.
+    # Extract text from any known shape; this is a common silent-fail cause.
     message_block = data.get('message') or {}
-    text = message_block.get('conversation') or ''
+    text = (
+        message_block.get('conversation')
+        or (message_block.get('extendedTextMessage') or {}).get('text')
+        or (message_block.get('imageMessage') or {}).get('caption')
+        or (message_block.get('videoMessage') or {}).get('caption')
+        or ''
+    )
     if not text.strip():
+        _dbg(settings, 'IGNORE empty text message_keys=%s',
+             list(message_block.keys()) if isinstance(message_block, dict) else 'N/A')
         return {'status': 'ignored'}
+
+    _dbg(settings, 'QUEUE phone=%s text=%r debounce=%ss', phone, text[:200], settings.debounce_seconds)
 
     request.app.state.metrics['messages_received_total'] += 1
     cache = request.app.state.session_cache
@@ -56,8 +83,6 @@ async def inbox(
     await cache.mark_debounced(phone, ttl=settings.debounce_seconds)
 
     # Cancel any previously pending task for this phone, schedule a fresh one.
-    # This guarantees a single active debounce task per phone regardless of
-    # how fast messages arrive, avoiding the prior recursive-rearm bug (C3).
     pending = request.app.state.pending_tasks
     prior = pending.get(phone)
     if prior is not None and not prior.done():
@@ -67,52 +92,50 @@ async def inbox(
 
 
 async def _schedule_process(app, phone: str, debounce_seconds: int) -> None:
-    """Wait out the debounce window, then process the buffered messages.
-
-    The caller is responsible for canceling this task if a newer message
-    arrives for the same phone before the window expires. We therefore do
-    NOT need to re-check ``is_debounced`` here -- the per-phone registry on
-    ``app.state.pending_tasks`` ensures only one task survives per phone."""
+    """Wait out the debounce window, then process the buffered messages."""
+    settings = app.state.settings
+    _dbg(settings, 'TASK start phone=%s sleep=%ss', phone, max(debounce_seconds, 0) + 1)
     try:
         await asyncio.sleep(max(debounce_seconds, 0) + 1)
     except asyncio.CancelledError:
+        _dbg(settings, 'TASK cancelled phone=%s (newer message superseded)', phone)
         return
     cache = app.state.session_cache
     await cache.clear_debounce(phone)
     buffer = await cache.flush_buffer(phone)
-    # Clear our own slot in the registry
     app.state.pending_tasks.pop(phone, None)
     if not buffer:
+        _dbg(settings, 'TASK empty buffer phone=%s after flush', phone)
         return
     user_text = '\n'.join(buffer)
+    _dbg(settings, 'PROCESS phone=%s buffer_count=%d chars=%d', phone, len(buffer), len(user_text))
     whatsapp_client = app.state.whatsapp_client
-    # Mark the chat as read (blue ticks) right after debounce, so the user
-    # sees immediate acknowledgment.
     try:
         await whatsapp_client.mark_as_read(phone)
-    except Exception:
-        log.warning('mark_as_read failed for phone=%s', phone)
+    except Exception as exc:
+        log.warning('mark_as_read crashed phone=%s err=%s: %s', phone, type(exc).__name__, exc)
     try:
         wf = app.state.agent_workflow
         start = time.monotonic()
         result = await asyncio.to_thread(wf.process, phone, user_text)
         latency_ms = int((time.monotonic() - start) * 1000)
         m = app.state.metrics
-        # rolling average (simple)
         m['avg_response_latency_ms'] = int((m['avg_response_latency_ms'] + latency_ms) / 2)
-        # Typing indicator proportional to reply length, clamped to [0.8s, 5s].
-        # We pause for the same duration so the typing effect is visible before
-        # the message actually lands.
+        _dbg(settings,
+             'WORKFLOW OK phone=%s reply_chars=%d qualified=%s escalated=%s latency_ms=%d',
+             phone, len(result.reply), result.qualified, result.escalated, latency_ms)
         delay_ms = min(max(len(result.reply) * 30, 800), 5000)
         try:
             await whatsapp_client.send_typing(phone, delay_ms)
             await asyncio.sleep(delay_ms / 1000)
-        except Exception:
-            log.warning('send_typing failed for phone=%s', phone)
-        await whatsapp_client.send_text(phone, result.reply)
+        except Exception as exc:
+            log.warning('send_typing crashed phone=%s err=%s: %s', phone, type(exc).__name__, exc)
+        ok = await whatsapp_client.send_text(phone, result.reply)
+        _dbg(settings, 'SEND_TEXT result phone=%s ok=%s', phone, ok)
+        if not ok:
+            app.state.metrics['llm_errors_total'] += 1
     except Exception as exc:
-        # Redact to avoid logging user_text (PII) that may be in the traceback
-        log.error('agent processing failed for phone=%s error=%s', phone, type(exc).__name__)
+        log.error('agent processing crashed phone=%s err=%s: %s', phone, type(exc).__name__, exc)
         app.state.metrics['llm_errors_total'] += 1
 
 
