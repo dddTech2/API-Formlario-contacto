@@ -43,9 +43,19 @@ def failing_email_sender():
 
 
 @pytest.fixture()
-def client(engine, email_sender):
+def client(engine, email_sender, monkeypatch):
     from fastapi.testclient import TestClient
-    app = create_app(engine=engine, email_sender=email_sender)
+    monkeypatch.setenv('EVOLUTION_WEBHOOK_VERIFY_TOKEN', 'test-token')
+    monkeypatch.setenv('WHATSAPP_SANDBOX_ENABLED', 'true')
+    monkeypatch.setenv('ALLOWED_PHONES', '573001234567')
+    monkeypatch.setenv('EVOLUTION_API_KEY', '')   # forces FakeEvolutionClient
+    monkeypatch.setenv('GEMINI_API_KEY', '')      # forces FakeLLM
+    monkeypatch.setenv('REDIS_URL', '')            # forces FakeSessionCache
+    monkeypatch.setenv('DEBOUNCE_SECONDS', '0')    # background task completes instantly
+    monkeypatch.setenv('INTERNAL_PHONE', '573000000000')
+    from app.config import Settings
+    settings = Settings()
+    app = create_app(engine=engine, email_sender=email_sender, settings=settings)
     # Reset per-app rate-limit buckets so each test starts fresh
     app.state.rate_buckets.clear()
     with TestClient(app) as c:
@@ -53,9 +63,19 @@ def client(engine, email_sender):
 
 
 @pytest.fixture()
-def failing_client(engine, failing_email_sender):
+def failing_client(engine, failing_email_sender, monkeypatch):
     from fastapi.testclient import TestClient
-    app = create_app(engine=engine, email_sender=failing_email_sender)
+    monkeypatch.setenv('EVOLUTION_WEBHOOK_VERIFY_TOKEN', 'test-token')
+    monkeypatch.setenv('WHATSAPP_SANDBOX_ENABLED', 'true')
+    monkeypatch.setenv('ALLOWED_PHONES', '573001234567')
+    monkeypatch.setenv('EVOLUTION_API_KEY', '')
+    monkeypatch.setenv('GEMINI_API_KEY', '')
+    monkeypatch.setenv('REDIS_URL', '')
+    monkeypatch.setenv('DEBOUNCE_SECONDS', '0')
+    monkeypatch.setenv('INTERNAL_PHONE', '573000000000')
+    from app.config import Settings
+    settings = Settings()
+    app = create_app(engine=engine, email_sender=failing_email_sender, settings=settings)
     app.state.rate_buckets.clear()
     with TestClient(app) as c:
         yield c

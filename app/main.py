@@ -64,6 +64,76 @@ def create_app(
     # Session via request.app.state.session_factory().
     app.include_router(leads_router)
 
+    # --- WhatsApp agent dependencies ---
+    from app.services.session_cache import SessionCache, FakeSessionCache
+    from app.services.llm_client import GeminiClient, FakeLLM
+    from app.services.whatsapp_client import EvolutionClient, FakeEvolutionClient
+    from app.services.conversation_store import ConversationStore
+    from app.services.notifier import Notifier
+    from app.agent.graph import AgentWorkflow
+
+    use_real_redis = bool(settings.redis_url) and 'localhost' not in settings.redis_url
+
+    if use_real_redis:
+        try:
+            app.state.session_cache = SessionCache(
+                settings.redis_url,
+                debounce_seconds=settings.debounce_seconds,
+                ttl_hours=settings.session_ttl_hours,
+            )
+        except Exception:
+            app.state.session_cache = FakeSessionCache()
+    else:
+        app.state.session_cache = FakeSessionCache()
+
+    if settings.gemini_api_key:
+        try:
+            app.state.llm = GeminiClient(
+                api_key=settings.gemini_api_key,
+                model=settings.gemini_model,
+                temperature=settings.llm_temperature,
+            )
+        except Exception:
+            app.state.llm = FakeLLM()
+    else:
+        app.state.llm = FakeLLM()
+
+    if settings.evolution_api_key:
+        app.state.whatsapp_client = EvolutionClient(
+            base_url=settings.evolution_url,
+            api_key=settings.evolution_api_key,
+            instance=settings.evolution_instance,
+        )
+    else:
+        app.state.whatsapp_client = FakeEvolutionClient()
+
+    app.state.conversation_store = ConversationStore(session_factory)
+    app.state.notifier = Notifier(
+        whatsapp_client=app.state.whatsapp_client,
+        email_sender=email_sender,
+        sales_inbox=settings.sales_inbox,
+        internal_phone=settings.internal_phone,
+    )
+    app.state.agent_workflow = AgentWorkflow(
+        llm=app.state.llm,
+        store=app.state.conversation_store,
+        cache=app.state.session_cache,
+        notifier=app.state.notifier,
+        session_factory=session_factory,
+        stuck_threshold=settings.stuck_threshold,
+    )
+    app.state.metrics = {
+        'messages_received_total': 0,
+        'conversations_active': 0,
+        'qualified_leads_total': 0,
+        'handoffs_total': 0,
+        'llm_errors_total': 0,
+        'avg_response_latency_ms': 0,
+    }
+
+    from app.routers.whatsapp import router as whatsapp_router
+    app.include_router(whatsapp_router)
+
     @app.get('/health')
     def health() -> dict[str, str]:
         return {'status': 'ok'}
